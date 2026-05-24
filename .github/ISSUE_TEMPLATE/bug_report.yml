@@ -1,0 +1,61 @@
+name: Bug report
+description: Report a reproducible defect in the iOS DFU client
+title: "[Bug]: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Please provide enough detail to reproduce it.
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What happened?
+      placeholder: Short description of the issue
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Provide exact reproduction steps
+      placeholder: |
+        1. Open app
+        2. Select device
+        3. Start DFU
+        4. Observe error
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: input
+    id: ios
+    attributes:
+      label: iOS version
+      placeholder: iOS 17.5
+  - type: input
+    id: device
+    attributes:
+      label: iPhone model
+      placeholder: iPhone 15 Pro
+  - type: input
+    id: firmware
+    attributes:
+      label: ESP32 firmware version
+      placeholder: v1.2.3
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs and attachments
+      description: Include relevant app logs, serial logs, screenshots, or videos

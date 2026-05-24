@@ -1,186 +1,149 @@
 # ESP32-DFU iOS Client
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/platform-iOS%2015%2B-blue.svg)](https://developer.apple.com/ios/)
+[![Platform](https://img.shields.io/badge/platform-iOS%2016%2B-blue.svg)](https://developer.apple.com/ios/)
 [![Firmware](https://img.shields.io/badge/firmware-ESP32--BLE--OTA-green)](https://github.com/Developer-RU/ESP32-BLE-OTA)
 
-SwiftUI iPhone application for over-the-air firmware updates of ESP32 devices over BLE using the **Nordic Legacy DFU** profile. No proprietary SDK required — implemented directly on CoreBluetooth.
+SwiftUI iOS client for over-the-air firmware updates of ESP32 devices over BLE using the Nordic Legacy DFU profile.
 
----
+The app is implemented with CoreBluetooth and does not depend on proprietary mobile SDKs.
 
 ## Screenshots
 
 <p align="center">
-  <img src="images/IMG_4771.PNG" width="30%" alt="Screen 1" />
+  <img src="images/IMG_4771.PNG" width="30%" alt="Home screen" />
   &nbsp;
-  <img src="images/IMG_4772.PNG" width="30%" alt="Screen 2" />
+  <img src="images/IMG_4772.PNG" width="30%" alt="Device picker" />
   &nbsp;
-  <img src="images/IMG_4773.PNG" width="30%" alt="Screen 3" />
+  <img src="images/IMG_4773.PNG" width="30%" alt="Settings" />
 </p>
 
----
+## Key Features
 
-## Features
-
-| Feature | Details |
-|---------|---------|
-| BLE Scan & Connect | Automatic scan for devices advertising the DFU service; tap to connect |
-| File Picker | System document picker — select any `.bin` firmware file from Files app, iCloud Drive, or AirDrop |
-| Init Packet | Sends 8-byte legacy DFU init packet (firmware size + CRC32) before data transfer |
-| Chunked Transfer | Streams firmware in configurable packet chunks with receipt notification (PRN) flow control |
-| Progress Tracking | Real-time byte counter, percentage bar, transfer rate, and ETA |
-| Stage Timeline | Visual pipeline: Connect → Prepare → Transfer → Validate → Activate |
-| Error Diagnostics | Maps all Nordic DFU error opcodes to human-readable descriptions |
-| Cancel & Retry | Clean abort at any stage; automatic reconnect and retry on connection loss |
-| Background Restoration | CoreBluetooth session state restored if app is suspended mid-transfer |
-| Settings | Configurable PRN interval and transfer chunk size |
-| Localization | English UI (localization architecture ready for extension) |
-
----
+- BLE scanning with a configurable timeout and countdown.
+- Device list sorted by RSSI.
+- Firmware file import through the iOS file picker.
+- Full Legacy DFU stage flow with visible timeline and progress.
+- Configurable PRN, MTU preference, scan duration, and reconnect behavior.
+- Automatic reconnect attempts on transient BLE disconnections.
+- CoreBluetooth restoration support for interrupted sessions.
+- Built-in localization system with multiple supported languages.
 
 ## Requirements
 
-- **iOS 15.0+**
-- **Xcode 15+**
-- Physical iPhone (BLE not available on Simulator)
-- [XcodeGen](https://github.com/yonaskolb/XcodeGen) — to generate the `.xcodeproj` from `project.yml`
-- Target ESP32 device running [ESP32-BLE-OTA](https://github.com/Developer-RU/ESP32-BLE-OTA) firmware
+- iOS 16.0+
+- Xcode 15+
+- macOS with command-line tools
+- XcodeGen (project is generated from project.yml)
+- Physical iPhone for BLE validation
+- ESP32 target running compatible DFU firmware
 
----
-
-## Getting Started
+## Quick Start
 
 ```bash
-# Clone the repository
 git clone https://github.com/Developer-RU/ESP32-DFU-iOS.git
 cd ESP32-DFU-iOS
 
-# Generate Xcode project
-brew install xcodegen   # skip if already installed
+# Install XcodeGen once (if needed)
+brew install xcodegen
+
+# Generate project
 xcodegen generate
 
-# Open in Xcode
-open ESP32DFU.xcodeproj
+# Open project
+open ESP32-DFU.xcodeproj
 ```
 
-1. Select your physical iPhone as the run destination.
-2. Set your **Team** in *Signing & Capabilities* (free Apple ID works for personal testing).
-3. Press **Run** (`⌘R`).
+Then:
 
----
+1. Select a physical iPhone as the run destination.
+2. Configure Signing and Team in Xcode.
+3. Build and run.
 
-## DFU Protocol
+## DFU Protocol Summary
 
-The app implements **Nordic Legacy DFU** — the same profile used in nRF5 Series devices, repurposed for ESP32.
+This client uses Nordic Legacy DFU UUIDs:
 
-### BLE Service & Characteristics
+- Service: 00001530-1212-EFDE-1523-785FEABCD123
+- Control Point: 00001531-1212-EFDE-1523-785FEABCD123
+- Packet: 00001532-1212-EFDE-1523-785FEABCD123
 
-| Role | UUID |
-|------|------|
-| DFU Service | `00001530-1212-EFDE-1523-785FEABCD123` |
-| DFU Control Point | `00001531-1212-EFDE-1523-785FEABCD123` |
-| DFU Packet | `00001532-1212-EFDE-1523-785FEABCD123` |
-| DFU Version | `00001534-1212-EFDE-1523-785FEABCD123` |
+High-level sequence:
 
-### Update Sequence
+1. Connect and discover DFU characteristics.
+2. Enable notifications on Control Point.
+3. Set PRN and send Start DFU.
+4. Send init packet metadata (device/app info, size, CRC32).
+5. Send firmware payload in chunks over Packet characteristic.
+6. Validate image and send Activate & Reset.
 
-```
-iOS                                        ESP32
- │                                           │
- │── Write 0x01 (Start DFU, type=4) ──────► │  Begin OTA session
- │◄─ Notify 0x10 0x01 0x01 (OK) ───────────│
- │                                           │
- │── Write Init Packet (8 bytes) ──────────► │  [size LE32] [crc32 LE32]
- │── Write 0x02 (Receive Init Packet) ─────► │
- │◄─ Notify 0x10 0x02 0x01 (OK) ───────────│
- │                                           │
- │── Write 0x08 PRN=N ─────────────────────► │  Set receipt notification interval
- │◄─ Notify 0x10 0x08 0x01 (OK) ───────────│
- │                                           │
- │── Write 0x03 (Receive Firmware Image) ──► │  Announce byte count
- │◄─ Notify 0x10 0x03 0x01 (OK) ───────────│
- │                                           │
- │── Write chunk #1 (Packet chr) ──────────► │
- │── Write chunk #2 ───────────────────────► │
- │   ...                                     │
- │── Write chunk #N ───────────────────────► │
- │◄─ Notify 0x11 [bytesReceived LE32] ──────│  Receipt notification
- │   (repeat for each PRN window)            │
- │                                           │
- │── Write 0x04 (Validate) ────────────────► │  CRC32 + size check
- │◄─ Notify 0x10 0x04 0x01 (OK) ───────────│
- │                                           │
- │── Write 0x05 (Activate & Reset) ────────► │  Flash commit, reboot to new firmware
-```
-
-### Error Codes
-
-| Code | Meaning |
-|------|---------|
-| `0x02` | Invalid state |
-| `0x03` | Not supported |
-| `0x04` | Data size exceeds limit |
-| `0x05` | CRC error |
-| `0x06` | Operation failed |
-
----
+For deeper details, see docs/dfu-protocol.md.
 
 ## Project Structure
 
-```
-ESP32DFU/
-├── App/
-│   ├── ESP32DFUApp.swift          # App entry point, CoreBluetooth restoration delegate
-│   └── AppDelegate.swift
-├── BLE/
-│   ├── DFUManager.swift           # Central manager, scan, connect, characteristic discovery
-│   ├── DFUSession.swift           # Full DFU state machine (opcode send / notify receive)
-│   └── DFUConstants.swift         # Service / characteristic UUIDs
-├── Model/
-│   ├── DFUState.swift             # Enum: idle, scanning, connecting, transferring, done, error
-│   └── DFUError.swift             # Typed error with Nordic opcode mapping
-├── UI/
-│   ├── MainView.swift             # Root view — device list or DFU progress
-│   ├── DeviceListView.swift       # Scan results table
-│   ├── DFUProgressView.swift      # Stage timeline + progress bar
-│   └── SettingsView.swift         # PRN interval, chunk size
-├── Util/
-│   └── CRC32.swift                # Pure Swift CRC32 (ISO 3309 polynomial)
-├── Resources/
-│   └── Localization.swift         # String constants
-├── project.yml                    # XcodeGen project spec
-└── Info.plist
+```text
+ESP32-DFU/
+  App/
+    ESP32_DFUApp.swift
+    Localization.swift
+  Models/
+    BLEDevice.swift
+    DFUStage.swift
+  Services/
+    BLEScanner.swift
+    DFUSessionManager.swift
+  Views/
+    ContentView.swift
+    DevicePickerView.swift
+    SettingsView.swift
+    StageTimelineView.swift
+  Resources/
+  Info.plist
+project.yml
 ```
 
----
-
-## How to Build a Firmware Binary
-
-On the firmware side, use [ESP32-BLE-OTA](https://github.com/Developer-RU/ESP32-BLE-OTA) with PlatformIO:
+## Build and Validation
 
 ```bash
-cd ESP32-BLE-OTA
-pio run                        # builds firmware
-# Output binary: .pio/build/esp32dev/firmware.bin
+# Generate project
+xcodegen generate
+
+# Build for simulator without signing
+xcodebuild \
+  -project ESP32-DFU.xcodeproj \
+  -scheme ESP32-DFU \
+  -sdk iphonesimulator \
+  -destination 'platform=iOS Simulator,name=iPhone 15' \
+  CODE_SIGNING_ALLOWED=NO \
+  build
 ```
 
-Transfer `firmware.bin` to your iPhone via AirDrop, iCloud Drive, or USB, then select it in the app's file picker.
+## Documentation Index
 
----
+- docs/architecture.md
+- docs/dfu-protocol.md
+- docs/development.md
+- docs/troubleshooting.md
+- REAL_DFU_TEST_PLAN.md
+- CONTRIBUTING.md
+- SECURITY.md
+- SUPPORT.md
+- CHANGELOG.md
 
-## Troubleshooting
+Wiki source pages are also included in the wiki directory for easy publishing to GitHub Wiki.
 
-| Symptom | Likely Cause | Fix |
-|---------|-------------|-----|
-| No devices appear in scan | ESP32 not advertising / Bluetooth off | Power-cycle ESP32; enable Bluetooth on iPhone |
-| Connect fails immediately | Another central already connected | Reset ESP32 to drop existing connection |
-| Transfer stalls at 0% | Init packet rejected (size/CRC mismatch) | Rebuild firmware; ensure `.bin` is not truncated |
-| Validate fails | Binary corrupted during transfer | Lower PRN interval in Settings; retry |
-| App crashes on launch | Missing Bluetooth usage description in Info.plist | Add `NSBluetoothAlwaysUsageDescription` key |
-| "Not supported" error | Device does not expose DFU service | Confirm ESP32 is running correct firmware |
+## Related Firmware Project
 
----
+Use the companion firmware repository:
+
+- https://github.com/Developer-RU/ESP32-BLE-OTA
+
+Typical firmware build command (PlatformIO):
+
+```bash
+pio run
+```
 
 ## License
 
-[MIT](LICENSE) © 2026 Developer-RU
+MIT License. See LICENSE.
